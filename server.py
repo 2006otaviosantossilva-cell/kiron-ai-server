@@ -33,7 +33,8 @@ def chat():
             "resposta": resposta.text
         })
 
-    except Exception as erro:
+        except Exception as erro:
+        app.logger.exception("ERRO AO CONVERSAR COM O GEMINI")
         return jsonify({
             "erro": "Não foi possível responder. Verifique o servidor."
         }), 500

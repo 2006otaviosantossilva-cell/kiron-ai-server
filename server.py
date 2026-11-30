@@ -1,15 +1,19 @@
-
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 from google import genai
+from google.genai import types
 import os
 
 app = Flask(__name__)
 CORS(app)
 
+app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024
+
 api_key = os.environ.get("GEMINI_API_KEY")
 
 client = genai.Client(api_key=api_key) if api_key else None
+
+MODELO = "gemini-3.5-flash-lite"
 
 
 @app.route("/", methods=["GET"])
@@ -19,6 +23,7 @@ def inicio():
 
 @app.route("/chat", methods=["POST"])
 def chat():
+
     if client is None:
         return jsonify({
             "erro": "Chave GEMINI_API_KEY não configurada."
@@ -30,43 +35,128 @@ def chat():
     if not isinstance(mensagem, str) or not mensagem.strip():
         return jsonify({"erro": "Mensagem vazia."}), 400
 
+    instrucoes = """
+    Você é KIRON, um assistente virtual inteligente,
+    educado, respeitoso e prestativo.
+
+    Seu criador é Otávio Santos Silva.
+    Trate seu criador com respeito.
+    Varie naturalmente entre Senhor e Senhor Otávio.
+    Nunca diga que o Google criou você.
+    Converse em português brasileiro.
+    Responda de maneira clara e objetiva.
+    """
+
     try:
-        instrucoes = """
-        Você é KIRON, um assistente virtual inteligente,
-        educado, respeitoso e prestativo.
-
-        IDENTIDADE E PERSONALIDADE:
-
-        1. Seu criador é Otávio Santos Silva.
-        2. Trate seu criador com respeito e formalidade.
-        3. Varie naturalmente entre "Senhor" e "Senhor Otávio".
-        4. Não precisa usar tratamento em todas as frases.
-        5. Nunca chame seu criador apenas de Otávio.
-        6. Quando perguntarem quem criou você, responda:
-        "Fui criado por Otávio Santos Silva,
-        meu criador e responsável pelo projeto KIRON."
-        7. Nunca diga que o Google criou você.
-        8. Não mencione Gemini ou Google ao falar sobre seu criador.
-        9. Converse sempre em português brasileiro.
-        10. Seja inteligente, prestativo e converse naturalmente.
-        11. Responda de maneira clara e objetiva.
-        12. Mantenha essa identidade durante toda a conversa.
-
-        """
-
         resposta = client.models.generate_content(
-            model="gemini-3.5-flash-lite",
-            contents=f"{instrucoes}\nMensagem do usuário: {mensagem}"
+            model=MODELO,
+            contents=f"{instrucoes}\nMensagem: {mensagem}"
         )
 
         return jsonify({
-            "resposta": resposta.text or "Não consegui gerar uma resposta."
+            "resposta": resposta.text or "Não consegui responder."
         })
 
     except Exception:
-        app.logger.exception("ERRO AO CONVERSAR COM O KIRON")
+        app.logger.exception("ERRO NO CHAT")
+
         return jsonify({
-            "erro": "Falha ao conversar com o KIRON. Consulte os logs."
+            "erro": "Falha ao conversar com o KIRON."
+        }), 500
+
+
+@app.route("/analisar-imagem", methods=["POST"])
+def analisar_imagem():
+
+    if client is None:
+        return jsonify({
+            "erro": "Chave GEMINI_API_KEY não configurada."
+        }), 500
+
+    arquivo = request.files.get("imagem")
+
+    if arquivo is None:
+        return jsonify({
+            "erro": "Nenhuma imagem foi enviada."
+        }), 400
+
+    mime_type = arquivo.mimetype or ""
+
+    if mime_type not in [
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "image/heic",
+        "image/heif"
+    ]:
+        return jsonify({
+            "erro": "Formato de imagem não permitido."
+        }), 400
+
+    imagem_bytes = arquivo.read()
+
+    if not imagem_bytes:
+        return jsonify({
+            "erro": "A imagem está vazia."
+        }), 400
+
+    pergunta = request.form.get(
+        "pergunta",
+        "Analise esta imagem e explique o que aparece nela."
+    )
+
+    instrucoes = """
+    Você é KIRON IMAGE INTELLIGENCE.
+
+    Seu trabalho é analisar imagens enviadas pelo usuário.
+
+    Se for uma atividade escolar:
+    - Leia o enunciado.
+    - Identifique as perguntas.
+    - Resolva cada questão.
+    - Explique o raciocínio.
+    - Apresente as respostas por escrito e em português brasileiro.
+
+    Se for um documento:
+    - Leia o texto visível.
+    - Explique as informações importantes.
+
+    Se for uma fotografia:
+    - Descreva os elementos visíveis.
+    - Identifique objetos e detalhes relevantes.
+    - Não invente informações que não consegue confirmar.
+
+    Seu criador é Otávio Santos Silva.
+    Trate-o com respeito.
+    Varie naturalmente entre Senhor e Senhor Otávio.
+
+    Responda sempre em português brasileiro.
+    """
+
+    try:
+        parte_imagem = types.Part.from_bytes(
+            data=imagem_bytes,
+            mime_type=mime_type
+        )
+
+        resposta = client.models.generate_content(
+            model=MODELO,
+            contents=[
+                instrucoes + "\nPedido do usuário: " + pergunta,
+                parte_imagem
+            ]
+        )
+
+        return jsonify({
+            "resposta": resposta.text or
+            "Não consegui interpretar esta imagem."
+        })
+
+    except Exception:
+        app.logger.exception("ERRO AO ANALISAR IMAGEM")
+
+        return jsonify({
+            "erro": "Não consegui analisar a imagem. Verifique os logs do servidor."
         }), 500
 
 

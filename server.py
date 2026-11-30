@@ -1,4 +1,3 @@
-
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 from google import genai
@@ -9,10 +8,7 @@ CORS(app)
 
 api_key = os.environ.get("GEMINI_API_KEY")
 
-if api_key:
-    client = genai.Client(api_key=api_key)
-else:
-    client = None
+client = genai.Client(api_key=api_key) if api_key else None
 
 
 @app.route("/", methods=["GET"])
@@ -22,18 +18,18 @@ def inicio():
 
 @app.route("/chat", methods=["POST"])
 def chat():
+    if client is None:
+        return jsonify({
+            "erro": "Chave GEMINI_API_KEY não configurada."
+        }), 500
+
+    dados = request.get_json(silent=True) or {}
+    mensagem = dados.get("mensagem", "")
+
+    if not isinstance(mensagem, str) or not mensagem.strip():
+        return jsonify({"erro": "Mensagem vazia."}), 400
+
     try:
-        if client is None:
-            return jsonify({
-                "erro": "Chave GEMINI_API_KEY não configurada no servidor."
-            }), 500
-
-        dados = request.get_json(silent=True) or {}
-        mensagem = dados.get("mensagem", "")
-
-        if not isinstance(mensagem, str) or not mensagem.strip():
-            return jsonify({"erro": "Mensagem vazia"}), 400
-
         resposta = client.models.generate_content(
             model="gemini-2.5-flash",
             contents=mensagem
@@ -46,7 +42,7 @@ def chat():
     except Exception:
         app.logger.exception("ERRO AO CONVERSAR COM O GEMINI")
         return jsonify({
-            "erro": "Não foi possível responder. Verifique os logs do servidor."
+            "erro": "Falha ao conversar com o Gemini. Consulte os logs."
         }), 500
 
 
